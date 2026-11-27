@@ -38,6 +38,8 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
   const [tab, setTab] = useState(() => role === 'admin' ? 'estadisticas' : 'resumen');
   const [dashboard, setDashboard] = useState({status:'idle',data:null,error:''});
   const [dateRange,setDateRange]=useState({from:'',to:''});
+  const [productFilter,setProductFilter]=useState('');
+  const [availableProducts,setAvailableProducts]=useState([]);
   const [adminAdvisor,setAdminAdvisor]=useState('');
   const [adminPage,setAdminPage]=useState(0);
   const [adminOrders,setAdminOrders]=useState({status:'idle',orders:[],hasMore:false,error:''});
@@ -175,10 +177,12 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
       const params=new URLSearchParams();
       if(dateRange.from)params.set('from',dateRange.from);
       if(dateRange.to)params.set('to',dateRange.to);
+      if(productFilter)params.set('product',productFilter);
       const res=await fetch(`https://winner-os-confirmaciones.julian-1818.workers.dev/api/v1/admin/confirmations-dashboard?${params}`,{
         headers:{Authorization:`Bearer ${token}`},cache:'no-store'
       });
       const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.code||'ERROR_DASHBOARD');
+      setAvailableProducts(Array.isArray(data.products)?data.products:[]);
       setDashboard({status:'ready',data,error:''});
     }catch(e){setDashboard({status:'error',data:null,error:String(e.message||'ERROR')});}
   };
@@ -387,8 +391,8 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
     return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);};
   },[role,user?.uid,tab,advisorDates.from,advisorDates.to,advisorStatus,advisorPage,advisorSearch]);
   useEffect(()=>{if(tab==='pedidos')setNewOrderCount(0);},[tab]);
-  useEffect(()=>{if(tab==='estadisticas'&&role==='admin')fetchDashboard();},[tab,user?.uid,dateRange.from,dateRange.to]);
-  useEffect(()=>{if(tab!=='estadisticas'||role!=='admin')return; const t=window.setInterval(()=>{if(document.visibilityState==='visible')void fetchDashboard();},30000);return()=>window.clearInterval(t);},[tab,role,user?.uid,dateRange.from,dateRange.to]);
+  useEffect(()=>{if(tab==='estadisticas'&&role==='admin')fetchDashboard();},[tab,user?.uid,dateRange.from,dateRange.to,productFilter]);
+  useEffect(()=>{if(tab!=='estadisticas'||role!=='admin')return; const t=window.setInterval(()=>{if(document.visibilityState==='visible')void fetchDashboard();},30000);return()=>window.clearInterval(t);},[tab,role,user?.uid,dateRange.from,dateRange.to,productFilter]);
   useEffect(()=>{if(tab==='asesoras'&&role==='admin')fetchAdminOrders(adminAdvisor,adminPage);},[tab,user?.uid,adminAdvisor,adminPage]);
   useEffect(()=>{if(tab==='asesoras'&&role==='admin'&&!dashboard.data)fetchDashboard();},[tab,user?.uid]);
   useEffect(()=>{if(tab==='distribucion'&&role==='admin')fetchDistribution();},[tab,user?.uid]);
@@ -624,16 +628,25 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
           <div style={{display:'flex',gap:12,alignItems:'end',flexWrap:'wrap',margin:'18px 0'}}>
             <label style={{fontSize:12,color:'#87e6fa'}}>Desde <input type="date" value={dateRange.from} onChange={e=>setDateRange(x=>({...x,from:e.target.value}))} style={{display:'block',color:'#fff',background:'#09243a',border:'1px solid #47748f',borderRadius:9,padding:9}}/></label>
             <label style={{fontSize:12,color:'#87e6fa'}}>Hasta <input type="date" value={dateRange.to} onChange={e=>setDateRange(x=>({...x,to:e.target.value}))} style={{display:'block',color:'#fff',background:'#09243a',border:'1px solid #47748f',borderRadius:9,padding:9}}/></label>
+            <label style={{fontSize:12,color:'#87e6fa'}}>Producto / referencia
+              <select aria-label="Filtrar estadísticas por producto o referencia" value={productFilter} onChange={e=>setProductFilter(e.target.value)} style={{display:'block',color:'#fff',background:'#09243a',border:'1px solid #47748f',borderRadius:9,padding:9,maxWidth:370,minWidth:220}}>
+                <option value="">Todos los productos</option>
+                {availableProducts.map(p=><option key={p.value} value={p.value}>{p.label} ({p.orders} pedidos)</option>)}
+                {productFilter&&!availableProducts.some(p=>p.value===productFilter)&&<option value={productFilter}>Referencia seleccionada (sin resultados en el período)</option>}
+              </select>
+            </label>
             <button type="button" onClick={fetchDashboard} disabled={dashboard.status==='loading'} className="ao-tag cyan" style={{padding:11}}>Consultar estadísticas</button>
           </div>
           {dashboard.status==='loading'&&<div className="ao-note">Consultando estadísticas de D1…</div>}
           {dashboard.status==='error'&&<div className="ao-note" role="alert">Error de consulta: {dashboard.error}</div>}
           {dashboard.status==='ready'&&dashboard.data&&<>
             <p style={{fontSize:12,color:'#98c8e1'}}>Período: {dashboard.data.from} a {dashboard.data.to} · Zona horaria Colombia</p>
+            {dashboard.data.productFilter&&<p className="ao-tag cyan" style={{margin:'4px 0 10px'}}>Referencia: {availableProducts.find(p=>p.value===dashboard.data.productFilter)?.label||dashboard.data.productFilter} · Cada pedido se cuenta una sola vez</p>}
+            {dashboard.data.productFilter&&<p style={{fontSize:12,color:'#ffd78e'}}>En pedidos con varios productos, la facturación corresponde al total del pedido que incluye esta referencia; no representa ventas exclusivas de la referencia.</p>}
             {dashboard.data.daily.some(d=>d.date===colombiaToday())&&<div style={{display:'flex',flexWrap:'wrap',gap:10,margin:'12px 0'}}><span className="ao-tag cyan">Facturación apta HOY: {money(dashboard.data.daily.find(d=>d.date===colombiaToday())?.eligibleBilling||0)}</span><span className="ao-tag green">Confirmados HOY: {money(dashboard.data.daily.find(d=>d.date===colombiaToday())?.confirmedBilling||0)}</span></div>}
             <div className="ao-grid" style={{margin:'15px 0'}}>{[
               ['Pedidos recibidos (período)',dashboard.data.totals.received,'cyan'],
-              ['Pedidos recibidos (histórico)',dashboard.data.totals.allTimeReceived??dashboard.data.totals.received,'cyan'],
+              ...(!dashboard.data.productFilter?[['Pedidos recibidos (histórico)',dashboard.data.totals.allTimeReceived??dashboard.data.totals.received,'cyan']]:[]),
               ['Válidos para rendimiento',dashboard.data.totals.validForPerformance??dashboard.data.totals.eligible,'green'],
               ['Facturación apta para rendimiento',money(dashboard.data.totals.eligibleBilling),'cyan'],
               ['Facturación de pedidos confirmados',money(dashboard.data.totals.confirmedBilling),'green'],
