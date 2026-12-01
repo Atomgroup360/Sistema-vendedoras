@@ -42,6 +42,7 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
   const [availableProducts,setAvailableProducts]=useState([]);
   const [adminAdvisor,setAdminAdvisor]=useState('');
   const [adminPage,setAdminPage]=useState(0);
+  const [adminPageSize,setAdminPageSize]=useState(50);
   const [adminAtomFilter,setAdminAtomFilter]=useState('all');
   const [adminOrders,setAdminOrders]=useState({status:'idle',orders:[],hasMore:false,error:''});
   const [adminOpenedOrder,setAdminOpenedOrder]=useState(null);
@@ -69,6 +70,14 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
   const [advisorPreset,setAdvisorPreset]=useState('today');
   const [advisorStatus,setAdvisorStatus]=useState('all');
   const [advisorPage,setAdvisorPage]=useState(0);
+  const [advisorPageSize,setAdvisorPageSize]=useState(50);
+  // Solo oculta el acceso flotante: NO desactiva el motor Push ni sus alertas.
+  const pushButtonPreferenceKey=`winner-confirmaciones-push-button-visible:${user?.uid||'unknown'}`;
+  const [showPushButton,setShowPushButton]=useState(()=>{
+    try{return localStorage.getItem(`winner-confirmaciones-push-button-visible:${user?.uid||'unknown'}`)!=='false';}
+    catch{return true;}
+  });
+  useEffect(()=>{if(role==='admin')return;try{localStorage.setItem(pushButtonPreferenceKey,String(showPushButton));}catch{}},[role,pushButtonPreferenceKey,showPushButton]);
   const [advisorSearchInput,setAdvisorSearchInput]=useState('');
   const [advisorSearch,setAdvisorSearch]=useState('');
 
@@ -140,7 +149,7 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
     try {
       const token=await user.getIdToken();
       const params=new URLSearchParams();
-      if(role!=='admin'){params.set('from',advisorDates.from);params.set('to',advisorDates.to);params.set('status',advisorStatus);params.set('view',tab==='pedidos'?'active':tab==='historial'?'history':tab==='novedades'?'novelties':'all');params.set('page',String(advisorPage));if(advisorSearch)params.set('search',advisorSearch);}
+      if(role!=='admin'){params.set('from',advisorDates.from);params.set('to',advisorDates.to);params.set('status',advisorStatus);params.set('view',tab==='pedidos'?'active':tab==='historial'?'history':tab==='novedades'?'novelties':'all');params.set('page',String(advisorPage));params.set('pageSize',String(advisorPageSize));if(advisorSearch)params.set('search',advisorSearch);}
       const res=await fetch(`https://winner-os-confirmaciones.julian-1818.workers.dev/api/v1/advisor/inbox?${params}`,{
         method:'GET',headers:{Authorization:`Bearer ${token}`},cache:'no-store'
       });
@@ -187,12 +196,12 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
       setDashboard({status:'ready',data,error:''});
     }catch(e){setDashboard({status:'error',data:null,error:String(e.message||'ERROR')});}
   };
-  const fetchAdminOrders = async (advisorId=adminAdvisor,page=adminPage,atom=adminAtomFilter) => {
+  const fetchAdminOrders = async (advisorId=adminAdvisor,page=adminPage,atom=adminAtomFilter,pageSize=adminPageSize) => {
     if(role!=='admin'||!user?.getIdToken)return;
     setAdminOrders(s=>({...s,status:'loading',error:''}));
     try{
       const token=await user.getIdToken();
-      const params=new URLSearchParams({page:String(page)});
+      const params=new URLSearchParams({page:String(page),pageSize:String(pageSize)});
       if(advisorId)params.set('advisorId',advisorId);
       if(atom!=='all')params.set('atom',atom);
       const res=await fetch(`https://winner-os-confirmaciones.julian-1818.workers.dev/api/v1/advisor/inbox?${params}`,{
@@ -380,7 +389,7 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
     try{await navigator.clipboard.writeText(formatConfirmMessage(o));setActionState({busy:0,message:'Mensaje copiado. Revísalo antes de enviarlo.'});}
     catch{setMessagePreview(o.id);setActionState({busy:0,message:'Selecciona el mensaje de vista previa para copiarlo.'});}
   };
-  useEffect(()=>{if(['pedidos','resumen','historial','novedades'].includes(tab))fetchInbox();},[tab,user?.uid,advisorDates.from,advisorDates.to,advisorStatus,advisorPage,advisorSearch]);
+  useEffect(()=>{if(['pedidos','resumen','historial','novedades'].includes(tab))fetchInbox();},[tab,user?.uid,advisorDates.from,advisorDates.to,advisorStatus,advisorPage,advisorPageSize,advisorSearch]);
   useEffect(()=>{if(role==='admin')return; const check=async()=>{try{const r=await fetch('https://winner-os-confirmaciones.julian-1818.workers.dev/health',{cache:'no-store'});const d=await r.json();setShopifyHealth(r.ok&&d.ingestEnabled&&d.dbBound?'active':'inactive');}catch{setShopifyHealth('inactive');}};check();const t=setInterval(check,60000);return()=>clearInterval(t);},[role]);
   // Asesora: actualiza sin recargar la página ni cerrar sesión. No interrumpe notas o mensajes.
   useEffect(()=>{
@@ -391,11 +400,11 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
     window.addEventListener('focus',refresh);
     window.addEventListener('online',refresh);
     return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);};
-  },[role,user?.uid,tab,advisorDates.from,advisorDates.to,advisorStatus,advisorPage,advisorSearch]);
+  },[role,user?.uid,tab,advisorDates.from,advisorDates.to,advisorStatus,advisorPage,advisorPageSize,advisorSearch]);
   useEffect(()=>{if(tab==='pedidos')setNewOrderCount(0);},[tab]);
   useEffect(()=>{if(tab==='estadisticas'&&role==='admin')fetchDashboard();},[tab,user?.uid,dateRange.from,dateRange.to,productFilter]);
   useEffect(()=>{if(tab!=='estadisticas'||role!=='admin')return; const t=window.setInterval(()=>{if(document.visibilityState==='visible')void fetchDashboard();},30000);return()=>window.clearInterval(t);},[tab,role,user?.uid,dateRange.from,dateRange.to,productFilter]);
-  useEffect(()=>{if(tab==='asesoras'&&role==='admin')fetchAdminOrders(adminAdvisor,adminPage,adminAtomFilter);},[tab,user?.uid,adminAdvisor,adminPage,adminAtomFilter]);
+  useEffect(()=>{if(tab==='asesoras'&&role==='admin')fetchAdminOrders(adminAdvisor,adminPage,adminAtomFilter);},[tab,user?.uid,adminAdvisor,adminPage,adminAtomFilter,adminPageSize]);
   useEffect(()=>{if(tab==='asesoras'&&role==='admin'&&!dashboard.data)fetchDashboard();},[tab,user?.uid]);
   useEffect(()=>{if(tab==='distribucion'&&role==='admin')fetchDistribution();},[tab,user?.uid]);
   useEffect(()=>{if(tab==='administrar'&&role==='admin'){refreshAdvisorsV114();fetchDistributionMode();loadNoveltySettings();}},[tab,user?.uid]);
@@ -407,10 +416,17 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
   const chooseDates=(preset)=>{setAdvisorPreset(preset);setAdvisorPage(0);setExpandedOrder(null);const today=colombiaToday();if(preset==='today')setAdvisorDates({from:today,to:today});if(preset==='yesterday'){const y=colombiaYesterday();setAdvisorDates({from:y,to:y});}if(preset==='week'){const d=new Date(Date.now()-6*86400000);setAdvisorDates({from:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(d),to:today});}};
   const filterControls=()=> <div className="ao-filter-bar"><div className="ao-presets">{[['today','Hoy'],['yesterday','Ayer'],['week','7 días'],['custom','Personalizado']].map(([v,label])=><button key={v} type="button" aria-pressed={advisorPreset===v} onClick={()=>chooseDates(v)}>{label}</button>)}</div><div className="ao-dates"><label>Desde<input type="date" value={advisorDates.from} onChange={e=>{setAdvisorDates(s=>({...s,from:e.target.value}));setAdvisorPreset('custom');setAdvisorPage(0);setExpandedOrder(null);}}/></label><label>Hasta<input type="date" value={advisorDates.to} onChange={e=>{setAdvisorDates(s=>({...s,to:e.target.value}));setAdvisorPreset('custom');setAdvisorPage(0);setExpandedOrder(null);}}/></label></div></div>;
   const current = visibleTabs.find(t => t.id === tab) || visibleTabs[0];
-  return <div className={`ao-root ${admin?'ao-admin':'ao-advisor'}`}>
+  return <div className={`ao-root ${admin?'ao-admin':'ao-advisor'} ${!admin&&!showPushButton?'ao-push-button-hidden':''}`}>
     <style>{`
       .ao-root{--ao-text:#eaf5ff;--ao-muted:#b4cbe0;--ao-cyan:#51e5ff;--ao-amber:#ffd37a;--ao-violet:#d2a2ff;--ao-green:#76f3bc;position:relative;isolation:isolate;width:100%;min-width:0;min-height:calc(100vh - 90px);overflow:hidden;border-radius:18px;color:var(--ao-text);font-family:Inter,system-ui,sans-serif;background:radial-gradient(ellipse at 75% 0%,#173f68 0%,transparent 34%),linear-gradient(135deg,#061426,#071a32 60%,#071222);}
       .ao-root *, .ao-root *:before,.ao-root *:after{box-sizing:border-box}
+      /* V1.22.13: ocultar el boton flotante de avisos sin desmontar WinnerPushCenter. */
+      .ao-advisor.ao-push-button-hidden .wpush-fab{display:none!important}
+      .ao-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px;padding-bottom:84px}
+      .ao-pagination-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+      .ao-pagination label{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#c1e6f5}
+      .ao-pagination select{background:#0b2a41;color:#effaff;border:1px solid #5c8ba5;border-radius:9px;padding:9px 11px;min-height:42px}
+      @media(max-width:650px){.ao-pagination-controls{width:100%;justify-content:space-between}.ao-pagination{align-items:flex-start}}
       .ao-back{pointer-events:none;position:absolute;inset:0;opacity:.75;background-image:linear-gradient(90deg,transparent 97%,rgba(56,189,248,.10) 100%),linear-gradient(transparent 97%,rgba(56,189,248,.10) 100%);background-size:62px 62px;mask-image:linear-gradient(to bottom,#000,transparent 85%)}
       .ao-path{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.48}
       .ao-path path{stroke-dasharray:16 22;animation:ao-flow 13s linear infinite}
@@ -600,7 +616,11 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
             </div>
             </div>}
           </article>)}</div>}
-          {inbox.status==='ready'&&<div style={{display:'flex',gap:9,alignItems:'center',justifyContent:'space-between',marginTop:16}}><button type="button" className="ao-tag cyan" style={{padding:10,opacity:advisorPage===0?.45:1}} disabled={advisorPage===0} onClick={()=>{setAdvisorPage(p=>Math.max(0,p-1));setExpandedOrder(null);}}>← Anterior</button><span style={{fontSize:12,color:'#a9d4e8'}}>Página {advisorPage+1}</span><button type="button" className="ao-tag cyan" style={{padding:10,opacity:inbox.hasMore?1:.45}} disabled={!inbox.hasMore} onClick={()=>{setAdvisorPage(p=>p+1);setExpandedOrder(null);}}>Siguiente →</button></div>}
+          {inbox.status==='ready'&&<div className="ao-pagination" role="navigation" aria-label="Paginación de pedidos">
+            <label>Registros por página <select aria-label="Registros por página de confirmaciones" value={advisorPageSize} onChange={e=>{setAdvisorPageSize(Number(e.target.value));setAdvisorPage(0);setExpandedOrder(null);}}>{[25,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+            <div className="ao-pagination-controls"><button type="button" className="ao-tag cyan" style={{padding:11,opacity:advisorPage===0?.45:1}} disabled={advisorPage===0} onClick={()=>{setAdvisorPage(p=>Math.max(0,p-1));setExpandedOrder(null);}}>← Anterior</button><span style={{fontSize:12,color:'#a9d4e8'}}>Página {advisorPage+1} · {inbox.orders.length} registro(s)</span><button type="button" className="ao-tag cyan" style={{padding:11,opacity:inbox.hasMore?1:.45}} disabled={!inbox.hasMore} onClick={()=>{setAdvisorPage(p=>p+1);setExpandedOrder(null);}}>Siguiente →</button></div>
+            <button type="button" className="ao-tag amber" aria-pressed={!showPushButton} onClick={()=>setShowPushButton(v=>!v)} style={{padding:11}}>{showPushButton?'Ocultar botón inferior de avisos':'Mostrar botón inferior de avisos'}</button>
+          </div>}
           {atomMessage&&<div className="ao-note" role="status">{atomMessage}</div>}
           {actionState.message&&<div className="ao-note" role="status">{actionState.message}</div>}
           {confirmAction&&<div role="presentation" style={{position:'fixed',inset:0,zIndex:99999,background:'rgba(0,8,19,.79)',display:'grid',placeItems:'center',padding:18}} onClick={()=>actionState.busy===0&&setConfirmAction(null)}>
@@ -691,7 +711,7 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
               </select>
             </label>
             <button type="button" className="ao-tag cyan" style={{padding:11}} onClick={()=>fetchAdminOrders(adminAdvisor,adminPage,adminAtomFilter)}>Actualizar pedidos</button>
-            <span style={{color:'#a9d3e9',fontSize:12}}>Página {adminPage+1} · hasta 50 pedidos por página</span>
+            <label style={{color:'#a9d3e9',fontSize:12}}>Página {adminPage+1} · Registros por página <select aria-label="Registros por página de administración" value={adminPageSize} onChange={e=>{setAdminPageSize(Number(e.target.value));setAdminPage(0);setAdminOpenedOrder(null);}} style={{marginLeft:8,padding:8,background:'#102f46',color:'#fff',border:'1px solid #507c98',borderRadius:8}}>{[25,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
           </div>
           {adminOrders.status==='loading'&&<div className="ao-note">Consultando pedidos de D1…</div>}
           {adminOrders.status==='error'&&<div className="ao-note" role="alert">Error: {adminOrders.error}</div>}
