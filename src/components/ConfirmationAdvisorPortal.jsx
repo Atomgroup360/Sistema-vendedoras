@@ -42,6 +42,7 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
   const [availableProducts,setAvailableProducts]=useState([]);
   const [adminAdvisor,setAdminAdvisor]=useState('');
   const [adminPage,setAdminPage]=useState(0);
+  const [adminAtomFilter,setAdminAtomFilter]=useState('all');
   const [adminOrders,setAdminOrders]=useState({status:'idle',orders:[],hasMore:false,error:''});
   const [adminOpenedOrder,setAdminOpenedOrder]=useState(null);
   const [distribution,setDistribution]=useState({status:'idle',data:null,error:'',notice:''});
@@ -186,13 +187,14 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
       setDashboard({status:'ready',data,error:''});
     }catch(e){setDashboard({status:'error',data:null,error:String(e.message||'ERROR')});}
   };
-  const fetchAdminOrders = async (advisorId=adminAdvisor,page=adminPage) => {
+  const fetchAdminOrders = async (advisorId=adminAdvisor,page=adminPage,atom=adminAtomFilter) => {
     if(role!=='admin'||!user?.getIdToken)return;
     setAdminOrders(s=>({...s,status:'loading',error:''}));
     try{
       const token=await user.getIdToken();
       const params=new URLSearchParams({page:String(page)});
       if(advisorId)params.set('advisorId',advisorId);
+      if(atom!=='all')params.set('atom',atom);
       const res=await fetch(`https://winner-os-confirmaciones.julian-1818.workers.dev/api/v1/advisor/inbox?${params}`,{
         headers:{Authorization:`Bearer ${token}`},cache:'no-store'
       });
@@ -393,7 +395,7 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
   useEffect(()=>{if(tab==='pedidos')setNewOrderCount(0);},[tab]);
   useEffect(()=>{if(tab==='estadisticas'&&role==='admin')fetchDashboard();},[tab,user?.uid,dateRange.from,dateRange.to,productFilter]);
   useEffect(()=>{if(tab!=='estadisticas'||role!=='admin')return; const t=window.setInterval(()=>{if(document.visibilityState==='visible')void fetchDashboard();},30000);return()=>window.clearInterval(t);},[tab,role,user?.uid,dateRange.from,dateRange.to,productFilter]);
-  useEffect(()=>{if(tab==='asesoras'&&role==='admin')fetchAdminOrders(adminAdvisor,adminPage);},[tab,user?.uid,adminAdvisor,adminPage]);
+  useEffect(()=>{if(tab==='asesoras'&&role==='admin')fetchAdminOrders(adminAdvisor,adminPage,adminAtomFilter);},[tab,user?.uid,adminAdvisor,adminPage,adminAtomFilter]);
   useEffect(()=>{if(tab==='asesoras'&&role==='admin'&&!dashboard.data)fetchDashboard();},[tab,user?.uid]);
   useEffect(()=>{if(tab==='distribucion'&&role==='admin')fetchDistribution();},[tab,user?.uid]);
   useEffect(()=>{if(tab==='administrar'&&role==='admin'){refreshAdvisorsV114();fetchDistributionMode();loadNoveltySettings();}},[tab,user?.uid]);
@@ -667,8 +669,9 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
               ['Tasa de confirmación',`${dashboard.data.totals.confirmationRate}%`,'green'],
               ['Tiempo medio hasta confirmar',dashboard.data.totals.averageConfirmationHours===null?'Sin datos':`${dashboard.data.totals.averageConfirmationHours} h`,'violet'],
             ].map(([label,val,tone])=><div key={label} className={`ao-card ${tone}`}><h4 style={{fontSize:12,color:'#b2daea'}}>{label}</h4><div className="ao-value" style={{fontSize:25}}>{val}</div></div>)}</div>
-            <div style={{overflowX:'auto',marginTop:20}}><h4 style={{fontSize:17,color:'#7ce7fa',marginBottom:10}}>Rendimiento por asesora</h4><table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:600}}><thead><tr>{['Asesora','Recibidos','Confirmados','Cancelados','Duplicados','Pendientes','Enviados','+48 h'].map(h=><th key={h} style={{padding:10,borderBottom:'1px solid #41657a',textAlign:'left',color:'#93dbe9'}}>{h}</th>)}</tr></thead><tbody>{dashboard.data.advisors.map(a=><tr key={a.advisorId}><td style={{padding:10,borderBottom:'1px solid #25445b'}}><button type="button" className="ao-tag cyan" style={{padding:'7px 10px'}} onClick={()=>{setAdminAdvisor(a.advisorId);setAdminPage(0);setAdminOpenedOrder(null);setTab('asesoras')}}>Ver asesora · {a.name}</button></td>{[a.received,a.confirmed,a.cancelled,a.duplicate||0,a.pending,a.sent,a.overdue].map((v,i)=><td key={i} style={{padding:10,borderBottom:'1px solid #25445b',color:'#f1faff'}}>{v}</td>)}</tr>)}</tbody></table>{!dashboard.data.advisors.length&&<p style={{color:'#b4cbe0'}}>No hay asignaciones en este período.</p>}</div>
-            <div style={{overflowX:'auto',marginTop:24}}><h4 style={{fontSize:17,color:'#cba9ff',marginBottom:10}}>Evolución diaria por fecha original</h4><table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:500}}><thead><tr>{['Fecha','Recibidos','Confirmados','Cancelados','Duplicados','Pendientes','Enviados','+48 h','Sin asignar'].map(h=><th key={h} style={{padding:10,textAlign:'left',borderBottom:'1px solid #41657a',color:'#cba9ff'}}>{h}</th>)}</tr></thead><tbody>{dashboard.data.daily.map(d=><tr key={d.date}>{[d.date,d.received,d.confirmed,d.cancelled,d.duplicate||0,d.pending,d.sent,d.overdue,d.unassigned].map((v,i)=><td key={i} style={{padding:9,color:'#f0faff',borderBottom:'1px solid #25445b'}}>{v}</td>)}</tr>)}</tbody></table></div>
+            <p style={{fontSize:12,color:'#9ec9d9'}}>ATOM procesada es un subconjunto de Confirmados, no un pedido adicional. Las métricas por asesora y día usan la fecha de creación original de Shopify.</p>
+            <div style={{overflowX:'auto',marginTop:20}}><h4 style={{fontSize:17,color:'#7ce7fa',marginBottom:10}}>Rendimiento por asesora</h4><table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:600}}><thead><tr>{['Asesora','Recibidos','Confirmados','ATOM procesada','ATOM pendiente','Cancelados','Duplicados','Pendientes','Enviados','+48 h'].map(h=><th key={h} style={{padding:10,borderBottom:'1px solid #41657a',textAlign:'left',color:'#93dbe9'}}>{h}</th>)}</tr></thead><tbody>{dashboard.data.advisors.map(a=><tr key={a.advisorId}><td style={{padding:10,borderBottom:'1px solid #25445b'}}><button type="button" className="ao-tag cyan" style={{padding:'7px 10px'}} onClick={()=>{setAdminAdvisor(a.advisorId);setAdminPage(0);setAdminOpenedOrder(null);setTab('asesoras')}}>Ver asesora · {a.name}</button></td>{[a.received,a.confirmed,a.atomProcessed||0,a.atomPending||0,a.cancelled,a.duplicate||0,a.pending,a.sent,a.overdue].map((v,i)=><td key={i} style={{padding:10,borderBottom:'1px solid #25445b',color:'#f1faff'}}>{v}</td>)}</tr>)}</tbody></table>{!dashboard.data.advisors.length&&<p style={{color:'#b4cbe0'}}>No hay asignaciones en este período.</p>}</div>
+            <div style={{overflowX:'auto',marginTop:24}}><h4 style={{fontSize:17,color:'#cba9ff',marginBottom:10}}>Evolución diaria por fecha original</h4><table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:500}}><thead><tr>{['Fecha','Recibidos','Confirmados','ATOM procesada','ATOM pendiente','Cancelados','Duplicados','Pendientes','Enviados','+48 h','Sin asignar'].map(h=><th key={h} style={{padding:10,textAlign:'left',borderBottom:'1px solid #41657a',color:'#cba9ff'}}>{h}</th>)}</tr></thead><tbody>{dashboard.data.daily.map(d=><tr key={d.date}>{[d.date,d.received,d.confirmed,d.atomProcessed||0,d.atomPending||0,d.cancelled,d.duplicate||0,d.pending,d.sent,d.overdue,d.unassigned].map((v,i)=><td key={i} style={{padding:9,color:'#f0faff',borderBottom:'1px solid #25445b'}}>{v}</td>)}</tr>)}</tbody></table></div>
             <p style={{fontSize:12,color:'#a7c4d6',marginTop:15}}>Pruebas o descartes dentro de recibidos (excluidos únicamente del rendimiento): {dashboard.data.totals.excluded}. Las cohortes pendientes pueden cambiar al confirmar pedidos posteriormente.</p>
           </>}
         </section>}
@@ -680,22 +683,30 @@ export default function ConfirmationAdvisorPortal({ user, onLogout, role = 'conf
               <option value="">Todas las asesoras</option>
               {(dashboard.data?.advisors||[]).map(a=><option key={a.advisorId} value={a.advisorId}>{a.name}</option>)}
             </select></label>
-            <button type="button" className="ao-tag cyan" style={{padding:11}} onClick={()=>fetchAdminOrders(adminAdvisor,adminPage)}>Actualizar pedidos</button>
+            <label style={{fontSize:12,color:'#95e3f2'}}>Estado ATOM
+              <select aria-label="Filtrar pedidos administrativos por estado ATOM" value={adminAtomFilter} onChange={e=>{setAdminAtomFilter(e.target.value);setAdminPage(0);setAdminOpenedOrder(null);}} style={{display:'block',padding:10,background:'#09243a',color:'#fff',border:'1px solid #47748f',borderRadius:9,minWidth:190}}>
+                <option value="all">Todos los estados</option>
+                <option value="processed">ATOM procesada</option>
+                <option value="pending">Confirmado · ATOM pendiente</option>
+              </select>
+            </label>
+            <button type="button" className="ao-tag cyan" style={{padding:11}} onClick={()=>fetchAdminOrders(adminAdvisor,adminPage,adminAtomFilter)}>Actualizar pedidos</button>
             <span style={{color:'#a9d3e9',fontSize:12}}>Página {adminPage+1} · hasta 50 pedidos por página</span>
           </div>
           {adminOrders.status==='loading'&&<div className="ao-note">Consultando pedidos de D1…</div>}
           {adminOrders.status==='error'&&<div className="ao-note" role="alert">Error: {adminOrders.error}</div>}
           {adminOrders.status==='ready'&&<>
-            {!adminOrders.orders.length&&<div className="ao-note">No hay pedidos asignados a esta asesora en esta página.</div>}
+            {!adminOrders.orders.length&&<div className="ao-note">No se encontraron pedidos con los filtros seleccionados en esta página.</div>}
             <div style={{display:'grid',gap:9}}>{adminOrders.orders.map(o=><article key={o.id} style={{padding:14,background:STATUS_STYLES[o.status]?.background||'#09243a',border:`2px solid ${STATUS_STYLES[o.status]?.border||'#31536a'}`,borderRadius:12}}>
               <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10}}>
-                <div><strong style={{color:'#f0fbff'}}>Pedido {o.number}</strong> <span className="ao-tag cyan" style={{marginLeft:8}}>{isOverdueOrder(o)&&"⚠ +48h · "}{ORDER_STATUS_LABELS[o.status]||o.status}</span><div style={{fontSize:12,color:'#a4c9dc',marginTop:5}}>{o.advisorName||'Asesora'} · {o.createdAt?new Date(o.createdAt).toLocaleString('es-CO'): 'Sin fecha'} · {money(o.total)}</div></div>
+                <div><strong style={{color:'#f0fbff'}}>Pedido {o.number}</strong> <span className="ao-tag cyan" style={{marginLeft:8}}>{isOverdueOrder(o)&&"⚠ +48h · "}{ORDER_STATUS_LABELS[o.status]||o.status}</span>{o.status==='confirmed'&&<span className="ao-order-status" style={{marginLeft:7,color:o.atomProcessingStatus==='processed'?'#8df2bd':'#ffcc67',borderColor:o.atomProcessingStatus==='processed'?'#329e74':'#f6a92c',background:o.atomProcessingStatus==='processed'?'#103d2e':'#4b3214'}}>ATOM {o.atomProcessingStatus==='processed'?'procesada':'pendiente'}</span>}<div style={{fontSize:12,color:'#a4c9dc',marginTop:5}}>{o.advisorName||'Asesora'} · {o.createdAt?new Date(o.createdAt).toLocaleString('es-CO'): 'Sin fecha'} · {money(o.total)}</div></div>
                 <button type="button" className="ao-tag violet" style={{padding:'10px 12px'}} onClick={()=>setAdminOpenedOrder(adminOpenedOrder===o.id?null:o.id)}>{adminOpenedOrder===o.id?'Ocultar pedido':'Ver pedido y gestiones'}</button>
               </div>
               {adminOpenedOrder===o.id&&<div style={{marginTop:14,padding:12,background:'#061b2b',border:'1px solid #365c72',borderRadius:10}}>
                 <p><b>Cliente:</b> {o.customerName||'Sin dato'} · <b>Teléfono:</b> {o.customerPhone||'Sin dato'}</p>
                 <p><b>Dirección:</b> {[o.address?.address1,o.address?.address2,o.address?.city,o.address?.province].filter(Boolean).join(' / ')||'Sin dato'}</p>
                 <p><b>Productos:</b></p><ul style={{paddingLeft:20}}>{(o.items||[]).map((item,i)=><li key={i}>{item.quantity||1} × {item.title}{item.variant?' · '+item.variant:''}</li>)}</ul>
+                {o.status==='confirmed'&&<div className="ao-note" style={{marginTop:10,border:'1px solid #377b6b'}}><strong>Control ATOM: {o.atomProcessingStatus==='processed'?'ATOM procesada':'ATOM pendiente'}</strong>{o.atomProcessingStatus==='processed'&&o.atomProcessedAt&&<span> · Procesado: {new Date(o.atomProcessedAt).toLocaleString('es-CO')}</span>}<div style={{fontSize:12}}>Estado leído de D1; la confirmación del pedido y su procesamiento ATOM son operaciones distintas.</div></div>}
                 <h4 style={{marginTop:14,color:'#85e5f7'}}>Historial de gestiones</h4>
                 {!o.timeline?.length?<p style={{fontSize:12,color:'#b4cbe0'}}>Todavía no tiene acciones registradas.</p>:(o.timeline||[]).map((event,i)=><div key={i} style={{padding:'10px 0',borderTop:'1px solid #31536a',fontSize:12}}><strong>{ORDER_STATUS_LABELS[event.action]||event.action}</strong> · {event.at?new Date(event.at).toLocaleString('es-CO'):'Sin fecha'}<div style={{color:'#c8dfed',marginTop:3}}>Nota: {event.note||'Sin nota'}</div><div style={{color:'#8baebf'}}>Registró: {event.actorUid===o.advisorId?o.advisorName:(event.actorUid||'Usuario')}</div></div>)}
                 {o.timeline?.length>=10&&<p style={{color:'#ffd18a',fontSize:12}}>Se muestran las últimas 10 gestiones de este pedido.</p>}
